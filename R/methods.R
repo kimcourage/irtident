@@ -6,6 +6,10 @@
   df
 }
 
+.objective_label <- function(x) {
+  if (isTRUE(x$priors)) "penalised log-likelihood" else "log-likelihood"
+}
+
 #' @export
 print.irtident_local <- function(x, ...) {
   cat("<irtident_local>", nrow(x$params), "estimated parameters,",
@@ -44,9 +48,10 @@ print.irtident_profile <- function(x, ...) {
                     max_dev = .fmt(s$max_dev, 2), status = s$status,
                     stringsAsFactors = FALSE)
   print(tab, row.names = FALSE)
+  if (isTRUE(x$priors)) cat("\nDeviances include the log prior density.\n")
   if (any(s$improved)) {
     cat("\nNote: the profile of", paste(s$param[s$improved], collapse = ", "),
-        "reached a log-likelihood more than", x$tol_ll,
+        "reached a", .objective_label(x), "more than", x$tol_ll,
         "above the original fit, which was therefore not the maximum.\n")
   }
   invisible(x)
@@ -60,13 +65,14 @@ print.irtident_multistart <- function(x, ...) {
   cat("\n\n")
   print(.round_df(x$clusters, 4), row.names = FALSE)
   eq <- sum(x$clusters$type == "equivalent fit")
+  if (isTRUE(x$priors)) cat("\ngap includes the log prior density.\n")
   cat("\n")
   if (eq > 1) {
-    cat(eq, "clusters reach the same log-likelihood (within",
+    cat(eq, "clusters reach the same", .objective_label(x), "(within",
         x$tol[["ll"]], ") with different parameter values.\n")
   }
   if (!x$original_is_best) {
-    cat("The original fit is not among the best solutions (best log-likelihood is",
+    cat("The original fit is not among the best solutions (best", .objective_label(x), "is",
         format(signif(x$improvement, 3)), "higher).\n")
   }
   un <- x$params[x$params$unstable, ]
@@ -193,11 +199,12 @@ plot.irtident <- function(x, params = NULL, ...) {
 #' @export
 plot.irtident_multistart <- function(x, ...) {
   s <- x$solutions[!is.na(x$solutions$loglik), ]
-  s$gap <- max(s$loglik) - s$loglik
+  obj <- s$loglik + s$logprior
+  s$gap <- max(obj) - obj
   s <- s[order(s$gap), ]
   graphics::plot(seq_len(nrow(s)), s$gap, pch = ifelse(s$converged, 19, 1),
                  xlab = "solution (sorted)",
-                 ylab = "log-likelihood below best", ...)
+                 ylab = paste(.objective_label(x), "below best"), ...)
   graphics::abline(h = x$tol[["ll"]], lty = 2, col = "grey40")
   o <- which(s$start == "original")
   graphics::points(o, s$gap[o], pch = 4, cex = 2, col = "red")

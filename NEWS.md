@@ -1,3 +1,11 @@
+# irtident (development version)
+
+* Refits in all diagnostics keep the estimation settings of the fitted model: survey weights, latent density (`dentype`), quadrature, tolerance and `technical` settings.
+* `id_samplesize()` keeps fixed parameters, bounds and priors, and draws latent traits from the latent density of the generating model.
+* `id_profile()` and `id_multistart()` compare models with priors on the log-likelihood plus the log prior density. Curves and solutions have a new `logprior` column.
+* Models that cannot be reproduced from their data, parameters and settings, such as models with covariates, give an error.
+* `id_local()` reports `singular = TRUE` when the covariance matrix from mirt is not positive definite.
+
 # irtident 0.1.0
 
 Initial release.

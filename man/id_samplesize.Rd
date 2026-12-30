@@ -32,7 +32,8 @@ Defaults to \code{mod}.}
 
 \item{parallel}{If \code{TRUE}, run replications with \code{future.apply}.}
 
-\item{...}{Further arguments to \code{\link[mirt:mirt]{mirt::mirt()}}, including \code{SE.type}.
+\item{...}{Further arguments to \code{\link[mirt:mirt]{mirt::mirt()}}, including \code{SE.type},
+overriding the settings of \code{mod}.
 \code{SE} is managed by this function and must not be supplied here.}
 }
 \value{
@@ -62,7 +63,11 @@ Estimates and SEs use the reporting scale. For \code{g} and \code{u}, mirt's log
 SE is converted by the delta method: \code{p * (1 - p) * SE_logit}; at an
 exact bound the SE is \code{NA}.
 
-Fits use \code{technical = list(NCYCLES = 2000)} unless supplied in \code{...}.
+Fits keep the estimation settings of \code{mod}: fixed parameters, priors,
+latent density, quadrature and convergence settings. Survey weights belong
+to the observed respondents and are not applied to simulated data. Latent
+traits are drawn from the latent density of \code{truth}. The iteration limit is
+\code{technical = list(NCYCLES = 2000)} unless set in \code{mod} or in \code{...}.
 SEs are evaluated at each converged fit without further optimisation,
 using the same fitting arguments and mirt's default SE method unless
 \code{SE.type} is supplied. A fit whose SE calculation fails keeps its

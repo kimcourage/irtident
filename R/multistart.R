@@ -13,6 +13,11 @@
 #' identical likelihood in a unidimensional model and is removed before
 #' clustering.
 #'
+#' Refits keep the estimation settings of `mod`: fixed parameters, priors,
+#' survey weights, latent density, quadrature and convergence settings. For
+#' models with priors, solutions are compared on the log-likelihood plus the
+#' log prior density, the quantity maximised by mirt.
+#'
 #' @param mod A unidimensional single-group model fitted with [mirt::mirt()].
 #' @param n_starts Number of random starts.
 #' @param tol_par Two solutions are put in the same cluster when no
@@ -23,12 +28,13 @@
 #'   type; graded intercepts use `d`) above which a parameter is flagged as
 #'   unstable across equivalent-fit clusters.
 #' @param parallel If `TRUE`, starts are run in parallel with `future.apply`.
-#' @param ... Further arguments passed to [mirt::mirt()] for every refit.
+#' @param ... Further arguments passed to [mirt::mirt()] for every refit,
+#'   overriding the settings of `mod`.
 #'
 #' @return An object of class `irtident_multistart`, a list with
 #'   \describe{
-#'     \item{solutions}{one row per start: log-likelihood, convergence and
-#'       cluster. Solutions that reached the iteration limit are included and
+#'     \item{solutions}{one row per start: log-likelihood, log prior density,
+#'       convergence and cluster. Solutions that reached the iteration limit are included and
 #'       marked in `converged`;}
 #'     \item{estimates}{matrix of estimates, starts in rows (reporting
 #'       scale);}
@@ -53,6 +59,7 @@ id_multistart <- function(mod, n_starts = 20, tol_par = 0.05, tol_ll = 0.1,
                                            COV_11 = 0.25),
                           parallel = FALSE, ...) {
   .check_mod(mod)
+  .check_refit(mod)
   pt <- .par_table(mod)
   base <- mirt::mod2values(mod)
   est_rows <- match(pt$parnum, base$parnum)
@@ -64,17 +71,19 @@ id_multistart <- function(mod, n_starts = 20, tol_par = 0.05, tol_ll = 0.1,
     fit <- do.call(.refit, c(list(mod = mod, pars = pv), extra))
     if (is.null(fit)) return(NULL)
     vals <- mirt::mod2values(fit)$value[est_rows]
-    list(loglik = mirt::extract.mirt(fit, "logLik"),
+    list(loglik = mirt::extract.mirt(fit, "logLik"), logprior = .log_prior(fit),
          converged = isTRUE(mirt::extract.mirt(fit, "converged")),
          values = .align_reflection(vals, pt$name))
   }, parallel = parallel)
 
-  orig <- list(loglik = mirt::extract.mirt(mod, "logLik"),
+  orig <- list(loglik = mirt::extract.mirt(mod, "logLik"), logprior = .log_prior(mod),
                converged = isTRUE(mirt::extract.mirt(mod, "converged")),
                values = .align_reflection(pt$value, pt$name))
   all_fits <- c(list(orig), fits)
   ok <- !vapply(all_fits, is.null, logical(1))
-  ll <- vapply(all_fits, function(f) if (is.null(f)) NA_real_ else f$loglik, 0)
+  loglik <- vapply(all_fits, function(f) if (is.null(f)) NA_real_ else f$loglik, 0)
+  logprior <- vapply(all_fits, function(f) if (is.null(f)) NA_real_ else f$logprior, 0)
+  ll <- loglik + logprior  # objective maximised by mirt
   conv <- vapply(all_fits, function(f) if (is.null(f)) FALSE else f$converged, TRUE)
   est <- t(vapply(all_fits, function(f) {
     if (is.null(f)) rep(NA_real_, nrow(pt)) else f$values
@@ -101,7 +110,7 @@ id_multistart <- function(mod, n_starts = 20, tol_par = 0.05, tol_ll = 0.1,
     m <- which(cluster == k)
     gap <- ll_best - max(ll[m])
     data.frame(cluster = k, size = length(m), n_converged = sum(conv[m]),
-               loglik = max(ll[m]), gap = gap,
+               loglik = loglik[m[which.max(ll[m])]], gap = gap,
                type = if (gap <= tol_ll) "equivalent fit" else "inferior optimum",
                has_original = 1L %in% m, stringsAsFactors = FALSE)
   }))
@@ -124,7 +133,8 @@ id_multistart <- function(mod, n_starts = 20, tol_par = 0.05, tol_ll = 0.1,
     .target_for(pt$name, unstable_cut)
   rownames(params) <- NULL
 
-  solutions <- data.frame(start = rownames(est), loglik = ll, converged = conv,
+  solutions <- data.frame(start = rownames(est), loglik = loglik,
+                          logprior = logprior, converged = conv,
                           cluster = cluster, stringsAsFactors = FALSE)
   rownames(solutions) <- NULL
   structure(list(solutions = solutions, estimates = est, clusters = clusters,
@@ -132,7 +142,8 @@ id_multistart <- function(mod, n_starts = 20, tol_par = 0.05, tol_ll = 0.1,
                                            "equivalent fit"),
                  improvement = ll_best - ll[1], n_starts = n_starts,
                  n_failed = sum(!ok[-1]), n_nonconv = sum(ok[-1] & !conv[-1]),
-                 tol = c(par = tol_par, ll = tol_ll)),
+                 tol = c(par = tol_par, ll = tol_ll),
+                 priors = .has_priors(mod)),
             class = "irtident_multistart")
 }
 

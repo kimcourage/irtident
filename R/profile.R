@@ -28,6 +28,11 @@
 #' above the original fit (more than `tol_ll`), the original estimate was
 #' not the maximum; this is reported in `improved`.
 #'
+#' Refits keep the estimation settings of `mod`: fixed parameters, priors,
+#' survey weights, latent density, quadrature and convergence settings. For
+#' models with priors, deviances are computed from the log-likelihood plus
+#' the log prior density, the quantity maximised by mirt.
+#'
 #' @param mod A unidimensional single-group model fitted with [mirt::mirt()].
 #' @param params Parameters to profile. `NULL` (default) profiles the
 #'   parameters flagged by [id_local()]; `"all"` profiles every item
@@ -47,7 +52,8 @@
 #' @param parallel If `TRUE`, parameters are profiled in parallel with
 #'   `future.apply` under the current `future::plan()`.
 #' @param ... Further arguments passed to [mirt::mirt()] for every refit
-#'   (e.g. `technical = list(NCYCLES = 1000)`).
+#'   (e.g. `technical = list(NCYCLES = 1000)`), overriding the settings of
+#'   `mod`.
 #'
 #' @return An object of class `irtident_profile`: a list with `summary` (one
 #'   row per profiled parameter), `curves` (the profile for each parameter),
@@ -81,11 +87,14 @@ id_profile <- function(mod, params = NULL, n_grid = 11, level = 0.95,
   cutoff <- stats::qchisq(level, df = 1)
   cutoff_bound <- .boundary_cutoff(level)
   ll_hat <- mirt::extract.mirt(mod, "logLik")
+  obj_hat <- ll_hat + .log_prior(mod)
 
   if (!length(params)) {
     message("No parameter was flagged by id_local(); nothing to profile. ",
             "Use `params = \"all\"` to profile every item parameter.")
   }
+
+  if (length(params)) .check_refit(mod)
 
   extra <- list(...)
   curves <- .lapply(params, function(p) {
@@ -95,28 +104,30 @@ id_profile <- function(mod, params = NULL, n_grid = 11, level = 0.95,
          else .default_grid(row, lrow$se, n_grid)
     do.call(.trace_profile,
             c(list(mod = mod, row = row, grid = g,
-                   stop_ll = ll_hat - stop_dev * cutoff / 2), extra))
+                   stop_obj = obj_hat - stop_dev * cutoff / 2), extra))
   }, parallel = parallel)
   names(curves) <- params
 
   # EM stops early on flat ridges, so a profile can end slightly above the
-  # original fit. Deviances are measured from the best log-likelihood seen.
-  ll_seen <- unlist(lapply(curves, function(cv) cv$loglik))
-  ll_ref <- max(c(ll_hat, ll_seen), na.rm = TRUE)
+  # original fit. Deviances are measured from the best value seen of the
+  # objective (log-likelihood plus log prior density).
+  objective <- function(cv) cv$loglik + cv$logprior
+  obj_ref <- max(c(obj_hat, unlist(lapply(curves, objective))), na.rm = TRUE)
   rows <- lapply(params, function(p) {
-    curves[[p]]$deviance <<- 2 * (ll_ref - curves[[p]]$loglik)
+    curves[[p]]$deviance <<- 2 * (obj_ref - objective(curves[[p]]))
     s <- .summarise_profile(pt[pt$param == p, ],
                             local$params[local$params$param == p, ],
                             curves[[p]], cutoff, level, cutoff_bound)
-    s$improved <- max(curves[[p]]$loglik, na.rm = TRUE) - ll_hat > tol_ll
+    s$improved <- max(objective(curves[[p]]), na.rm = TRUE) - obj_hat > tol_ll
     s
   })
   summary <- do.call(rbind, rows)
   if (is.null(summary)) summary <- .empty_profile_summary()
   structure(list(summary = summary, curves = curves, cutoff = cutoff,
                  cutoff_bound = cutoff_bound,
-                 level = level, loglik = ll_hat, loglik_ref = ll_ref,
-                 improvement = ll_ref - ll_hat, tol_ll = tol_ll),
+                 level = level, loglik = ll_hat,
+                 loglik_ref = obj_ref, improvement = obj_ref - obj_hat,
+                 tol_ll = tol_ll, priors = .has_priors(mod)),
             class = "irtident_profile")
 }
 
@@ -170,14 +181,16 @@ id_profile <- function(mod, params = NULL, n_grid = 11, level = 0.95,
   pv
 }
 
-.trace_profile <- function(mod, row, grid, stop_ll = -Inf, ...) {
+.trace_profile <- function(mod, row, grid, stop_obj = -Inf, ...) {
   v0 <- row$value
   base <- mirt::mod2values(mod)
   ri <- which(base$item == row$item & base$name == row$name)
-  out <- data.frame(value = grid, loglik = NA_real_, converged = NA,
+  out <- data.frame(value = grid, loglik = NA_real_, logprior = NA_real_,
+                    converged = NA,
                     point = "skipped", stringsAsFactors = FALSE)
   at0 <- which(grid == v0)
   out$loglik[at0] <- mirt::extract.mirt(mod, "logLik")
+  out$logprior[at0] <- .log_prior(mod)
   out$converged[at0] <- isTRUE(mirt::extract.mirt(mod, "converged"))
   out$point[at0] <- "estimate"
   walk <- function(idx) {
@@ -193,11 +206,13 @@ id_profile <- function(mod, params = NULL, n_grid = 11, level = 0.95,
         next
       }
       ll <- mirt::extract.mirt(fit, "logLik")
+      lp <- .log_prior(fit)
       out$loglik[i] <<- ll
+      out$logprior[i] <<- lp
       out$converged[i] <<- isTRUE(mirt::extract.mirt(fit, "converged"))
       out$point[i] <<- "fitted"
       cur <- mirt::mod2values(fit)
-      if (ll < stop_ll) break  # far past the cutoff: nothing more to learn
+      if (ll + lp < stop_obj) break  # far past the cutoff: nothing more to learn
     }
   }
   walk(which(grid > v0))

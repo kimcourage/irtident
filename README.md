@@ -131,6 +131,8 @@ In `id_samplesize()`, the mean, SD and mirt SE use the same `n_used` converged f
 
 Unidimensional, single-group fits from `mirt::mirt()`, with itemtypes `Rasch`, `2PL`, `3PL`, `3PLu`, `4PL` and `graded`, without equality constraints.
 
+Fixed parameters, priors, survey weights, the latent density and other estimation settings of the fitted model are kept in every refit.
+
 ## Parallel computation
 
 Functions that refit the model accept `parallel = TRUE` through `future.apply`:

@@ -87,6 +87,10 @@ flat; loadings with opposite signs move in opposite directions.
 
 Standard errors and VIFs are on mirt's internal scale, where \code{g} and \code{u}
 are logits. Point estimates are reported on the usual scale.
+
+When the information matrix has to be computed, the estimation settings of
+\code{mod} (fixed parameters, priors, survey weights, latent density and
+quadrature) are kept.
 }
 \examples{
 library(mirt)

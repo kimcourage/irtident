@@ -20,7 +20,11 @@
 #' SE is converted by the delta method: `p * (1 - p) * SE_logit`; at an
 #' exact bound the SE is `NA`.
 #'
-#' Fits use `technical = list(NCYCLES = 2000)` unless supplied in `...`.
+#' Fits keep the estimation settings of `mod`: fixed parameters, priors,
+#' latent density, quadrature and convergence settings. Survey weights belong
+#' to the observed respondents and are not applied to simulated data. Latent
+#' traits are drawn from the latent density of `truth`. The iteration limit is
+#' `technical = list(NCYCLES = 2000)` unless set in `mod` or in `...`.
 #' SEs are evaluated at each converged fit without further optimisation,
 #' using the same fitting arguments and mirt's default SE method unless
 #' `SE.type` is supplied. A fit whose SE calculation fails keeps its
@@ -35,7 +39,8 @@
 #'   Defaults to `mod`.
 #' @param local Optional `irtident_local` object to reuse flagged parameters.
 #' @param parallel If `TRUE`, run replications with `future.apply`.
-#' @param ... Further arguments to [mirt::mirt()], including `SE.type`.
+#' @param ... Further arguments to [mirt::mirt()], including `SE.type`,
+#'   overriding the settings of `mod`.
 #'   `SE` is managed by this function and must not be supplied here.
 #'
 #' @return An `irtident_samplesize` object with `summary`, raw `estimates`,
@@ -93,16 +98,31 @@ id_samplesize <- function(mod, params = NULL,
   K <- mirt::extract.mirt(mod, "K")
 
   # Generate data before dispatch so sequential and parallel inputs agree.
+  .check_refit(mod)
   jobs <- expand.grid(rep = seq_len(reps), N = N)
-  datasets <- lapply(jobs$N, function(n) mirt::simdata(model = truth, N = n))
-  if (is.null(extra$technical)) extra$technical <- list(NCYCLES = 2000)
+  datasets <- lapply(jobs$N, function(n) .samplesize_data(truth, n))
+  base <- mirt::mod2values(mod)
+  settings <- .fit_settings(mod)
+  settings$survey.weights <- NULL
+  settings <- utils::modifyList(settings, extra)
+  if (is.null(settings$technical$NCYCLES)) settings$technical$NCYCLES <- 2000
+  histogram <- .is_histogram(mod)
+  # A parameter table is only needed when it differs from mirt's default one;
+  # supplying it changes the path of the EM algorithm.
+  own_pars <- is.null(settings$pars) && .has_own_pars(mod, base, settings)
 
   res <- .lapply(seq_along(datasets), function(j) {
     args <- utils::modifyList(list(data = datasets[[j]], model = 1,
-                                   itemtype = itemtype, verbose = FALSE), extra)
+                                   itemtype = itemtype, verbose = FALSE), settings)
     args$SE <- FALSE
-    fit <- .samplesize_fit(args)
     na <- rep(NA_real_, length(params))
+    if (own_pars) {
+      args$pars <- .samplesize_pars(args, base)
+      if (is.null(args$pars)) {
+        return(list(ok = FALSE, conv = FALSE, values = na, se = na))
+      }
+    }
+    fit <- .samplesize_fit(args)
     if (is.null(fit) || !identical(as.integer(mirt::extract.mirt(fit, "K")),
                                    as.integer(K))) {
       return(list(ok = FALSE, conv = FALSE, values = na, se = na))
@@ -114,7 +134,7 @@ id_samplesize <- function(mod, params = NULL,
     if (conv) {
       # Keep estimates even if the subsequent information calculation fails.
       args$SE <- TRUE
-      args$TOL <- NaN
+      if (!histogram) args$TOL <- NaN
       args$pars <- mirt::mod2values(fit)
       info <- .samplesize_fit(args)
       V <- if (is.null(info)) NULL else mirt::extract.mirt(info, "vcov")
@@ -160,6 +180,50 @@ id_samplesize <- function(mod, params = NULL,
                  standard_errors = standard_errors, reps = reps,
                  current_N = nrow(mirt::extract.mirt(mod, "data")),
                  generating = generating), class = "irtident_samplesize")
+}
+
+# simdata() draws latent traits from a normal distribution whatever the latent
+# density of the model, so other densities are sampled from their quadrature.
+.samplesize_data <- function(truth, n) {
+  if (.dentype(truth) == "Gaussian") return(mirt::simdata(model = truth, N = n))
+  prior <- mirt::extract.mirt(truth, "Prior")[[1L]]
+  theta <- truth@Model$Theta[, 1L]
+  draw <- theta[sample.int(length(theta), n, replace = TRUE, prob = prior)]
+  mirt::simdata(model = truth, Theta = matrix(draw))
+}
+
+.default_pars <- function(args) {
+  args$pars <- "values"
+  .samplesize_fit(args)
+}
+
+.par_structure <- c("est", "lbound", "ubound", "prior.type", "prior_1", "prior_2")
+
+# Does the model fix, bound or penalise parameters differently from the
+# model mirt builds by default for the same data and itemtypes?
+.has_own_pars <- function(mod, base, settings) {
+  pv <- .default_pars(c(list(data = mirt::extract.mirt(mod, "data"), model = 1,
+                             itemtype = mirt::extract.mirt(mod, "itemtype"),
+                             verbose = FALSE), settings))
+  if (!is.data.frame(pv) || nrow(pv) != nrow(base)) return(TRUE)
+  fixed <- !base$est
+  !isTRUE(all.equal(pv[.par_structure], base[.par_structure], check.attributes = FALSE)) ||
+    !isTRUE(all.equal(pv$value[fixed], base$value[fixed]))
+}
+
+# mirt's starting values for a simulated data set, with the fixed parameters,
+# bounds and priors of the original model. NULL if the parameters differ, e.g.
+# because a response category was not observed.
+.samplesize_pars <- function(args, base) {
+  pv <- .default_pars(args)
+  if (!is.data.frame(pv) || !identical(as.character(pv$item), as.character(base$item)) ||
+      !identical(as.character(pv$name), as.character(base$name))) {
+    return(NULL)
+  }
+  own <- !base$est | !pv$est | pv$value < base$lbound | pv$value > base$ubound
+  pv$value[own] <- base$value[own]
+  pv[.par_structure] <- base[.par_structure]
+  pv
 }
 
 .samplesize_fit <- function(args) {

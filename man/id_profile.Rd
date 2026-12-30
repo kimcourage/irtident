@@ -46,7 +46,8 @@ having found a better optimum than the original fit (\code{improved}).}
 \code{future.apply} under the current \code{future::plan()}.}
 
 \item{...}{Further arguments passed to \code{\link[mirt:mirt]{mirt::mirt()}} for every refit
-(e.g. \code{technical = list(NCYCLES = 1000)}).}
+(e.g. \code{technical = list(NCYCLES = 1000)}), overriding the settings of
+\code{mod}.}
 }
 \value{
 An object of class \code{irtident_profile}: a list with \code{summary} (one
@@ -84,6 +85,11 @@ Deviances are measured from the highest log-likelihood seen (the original
 fit or any profile point). If a profile reaches a log-likelihood clearly
 above the original fit (more than \code{tol_ll}), the original estimate was
 not the maximum; this is reported in \code{improved}.
+
+Refits keep the estimation settings of \code{mod}: fixed parameters, priors,
+survey weights, latent density, quadrature and convergence settings. For
+models with priors, deviances are computed from the log-likelihood plus
+the log prior density, the quantity maximised by mirt.
 }
 \examples{
 library(mirt)

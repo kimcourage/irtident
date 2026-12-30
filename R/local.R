@@ -27,6 +27,10 @@
 #' Standard errors and VIFs are on mirt's internal scale, where `g` and `u`
 #' are logits. Point estimates are reported on the usual scale.
 #'
+#' When the information matrix has to be computed, the estimation settings of
+#' `mod` (fixed parameters, priors, survey weights, latent density and
+#' quadrature) are kept.
+#'
 #' @param mod A unidimensional single-group model fitted with [mirt::mirt()].
 #'   It does not need to have been fitted with `SE = TRUE`; if it was not,
 #'   the information matrix is computed at the estimates.
@@ -83,6 +87,15 @@ id_local <- function(mod, vif_cut = 10, se_cut = 1, boundary = 0.01,
   at_bound <- (is.finite(pt$lbound) & pt$value - pt$lbound < boundary) |
               (is.finite(pt$ubound) & pt$ubound - pt$value < boundary)
 
+  if (!is.null(V)) {
+    # align the covariance matrix with the parameter table via parnum
+    pn <- as.integer(sub(".*\\.", "", colnames(V)))
+    ord <- match(pt$parnum, pn)
+    V <- V[ord, ord, drop = FALSE]
+    dimnames(V) <- list(pt$param, pt$param)
+    if (!.usable_vcov(V, !at_bound)) V <- NULL
+  }
+
   if (is.null(V)) {
     pt$se <- pt$se_cond <- pt$vif <- pt$vif_within <- pt$vif_between <- NA_real_
     pt$at_bound <- at_bound
@@ -95,12 +108,6 @@ id_local <- function(mod, vif_cut = 10, se_cut = 1, boundary = 0.01,
                             eig = eig_cut))
     return(structure(out, class = "irtident_local"))
   }
-
-  # align the covariance matrix with the parameter table via parnum
-  pn <- as.integer(sub(".*\\.", "", colnames(V)))
-  ord <- match(pt$parnum, pn)
-  V <- V[ord, ord, drop = FALSE]
-  dimnames(V) <- list(pt$param, pt$param)
 
   I <- .sym_inv(V)
   se <- sqrt(diag(V))
@@ -167,6 +174,15 @@ id_local <- function(mod, vif_cut = 10, se_cut = 1, boundary = 0.01,
               cuts = list(vif = vif_cut, se = se_cut, boundary = boundary,
                           eig = eig_cut))
   structure(out, class = "irtident_local")
+}
+
+# A covariance matrix with non-positive variances, or whose inverse has them,
+# is not a valid basis for standard errors and variance inflation.
+.usable_vcov <- function(V, inner) {
+  if (!all(is.finite(V)) || any(diag(V) <= 0)) return(FALSE)
+  if (!any(inner)) return(TRUE)
+  R <- stats::cov2cor(V)[inner, inner, drop = FALSE]
+  all(diag(.sym_inv(R)) > 0)
 }
 
 .status_rank <- c(ok = 0, unknown = 1, weak = 2, boundary = 3,

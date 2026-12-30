@@ -31,13 +31,14 @@ unstable across equivalent-fit clusters.}
 
 \item{parallel}{If \code{TRUE}, starts are run in parallel with \code{future.apply}.}
 
-\item{...}{Further arguments passed to \code{\link[mirt:mirt]{mirt::mirt()}} for every refit.}
+\item{...}{Further arguments passed to \code{\link[mirt:mirt]{mirt::mirt()}} for every refit,
+overriding the settings of \code{mod}.}
 }
 \value{
 An object of class \code{irtident_multistart}, a list with
 \describe{
-\item{solutions}{one row per start: log-likelihood, convergence and
-cluster. Solutions that reached the iteration limit are included and
+\item{solutions}{one row per start: log-likelihood, log prior density,
+convergence and cluster. Solutions that reached the iteration limit are included and
 marked in \code{converged};}
 \item{estimates}{matrix of estimates, starts in rows (reporting
 scale);}
@@ -66,6 +67,11 @@ fit the data equally well.
 The reflection \eqn{\theta \to -\theta} (all slopes change sign) gives an
 identical likelihood in a unidimensional model and is removed before
 clustering.
+
+Refits keep the estimation settings of \code{mod}: fixed parameters, priors,
+survey weights, latent density, quadrature and convergence settings. For
+models with priors, solutions are compared on the log-likelihood plus the
+log prior density, the quantity maximised by mirt.
 }
 \examples{
 library(mirt)

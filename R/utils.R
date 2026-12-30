@@ -74,8 +74,106 @@
   )
 }
 
+#' Estimation settings of a fitted model, as arguments for mirt::mirt()
+#'
+#' Everything a refit needs besides the data, itemtypes and parameter table
+#' (which carries fixed parameters, bounds and priors). `extract.mirt()` does
+#' not expose the quadrature, tolerance or technical settings, so they are
+#' read from the `Options` slot; this is the only place that does so.
+#' Settings of stochastic estimators are not reused: their log-likelihoods
+#' are Monte Carlo estimates, so refits use EM.
+#' @noRd
+.fit_settings <- function(mod) {
+  o <- tryCatch(mod@Options, error = function(e) list())
+  out <- list()
+  w <- mirt::extract.mirt(mod, "survey.weights")
+  if (!is.null(w)) {
+    # mirt drops completely missing rows from the data but not the weights
+    gone <- mirt::extract.mirt(mod, "completely_missing")
+    if (length(gone)) w <- w[-gone]
+    out$survey.weights <- w
+  }
+  dentype <- .dentype(mod)
+  if (dentype == "Davidian") {
+    nphi <- sum(grepl("^PHI_", mirt::mod2values(mod)$name))
+    dentype <- paste0("Davidian-", nphi)
+  }
+  out$dentype <- dentype
+  if (!.is_deterministic(mod)) return(out)
+  out$quadpts <- o$quadpts
+  # BL maximises the same marginal likelihood as EM, but supplying it with a
+  # parameter table can crash R inside mirt, so those models are refitted by EM.
+  if (o$method != "BL") {
+    out$method <- o$method
+    # TOL = NaN marks a model evaluated at fixed values; refits must optimise
+    if (length(o$TOL) && is.finite(o$TOL)) out$TOL <- o$TOL
+    # Only a user-chosen optimizer: naming mirt's own choice changes the fit
+    if ("optimizer" %in% names(mod@Call) &&
+        !isTRUE(o$Moptim %in% c("solnp", "nloptr"))) {
+      out$optimizer <- o$Moptim
+    }
+    out$accelerate <- o$accelerate
+  }
+  # a stored seed would reset the user's random number stream at every refit
+  out$technical <- o$technical[setdiff(names(o$technical), "set.seed")]
+  out
+}
+
+.dentype <- function(mod) {
+  o <- tryCatch(mod@Options$odentype, error = function(e) NULL)
+  if (is.null(o)) mirt::extract.mirt(mod, "dentype") else o
+}
+
+.is_deterministic <- function(mod) {
+  mirt::extract.mirt(mod, "method") %in% c("EM", "BL", "QMCEM")
+}
+
+# Empirical histograms are not part of the parameter table, so a model with
+# one cannot be re-evaluated at its estimates without optimisation.
+.is_histogram <- function(mod) .dentype(mod) %in% c("EH", "EHW")
+
+#' Objective maximised by mirt: log-likelihood plus log prior density
+#'
+#' mirt's `logPrior` covers fixed parameters too, so the prior of a profiled
+#' parameter is included. It is 0 for models without priors.
+#' @noRd
+.log_prior <- function(mod) {
+  lp <- mirt::extract.mirt(mod, "logPrior")
+  if (length(lp) == 1L && is.finite(lp)) lp else 0
+}
+
+.has_priors <- function(mod) {
+  pv <- mirt::mod2values(mod)
+  any(pv$est & pv$prior.type != "none")
+}
+
+#' Stop when a refit would not be the same model
+#'
+#' Re-evaluates the model at its own estimates; a different log-likelihood
+#' means that part of the original call cannot be carried over.
+#' @noRd
+.check_refit <- function(mod) {
+  if (!.is_deterministic(mod) || .is_histogram(mod)) return(invisible(TRUE))
+  again <- .refit(mod, mirt::mod2values(mod), TOL = NaN)
+  ll <- mirt::extract.mirt(mod, "logLik")
+  diff <- if (is.null(again)) NA_real_ else abs(mirt::extract.mirt(again, "logLik") - ll)
+  if (!is.finite(diff) || diff > max(0.1, 1e-5 * abs(ll))) {
+    if (!is.null(mirt::extract.mirt(mod, "survey.weights")) &&
+        length(mirt::extract.mirt(mod, "completely_missing"))) {
+      stop("Models fitted with survey weights to data containing rows with ",
+           "only missing responses cannot be refitted. Remove these rows from ",
+           "the data and the weights, then refit the model.", call. = FALSE)
+    }
+    stop("The model could not be reproduced from its data, parameter table and ",
+         "estimation settings, so it cannot be refitted. Models with covariates ",
+         "or custom components are not supported.", call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
 #' Refit a model with a modified parameter table
 #'
+#' Keeps the estimation settings of `mod`; arguments in `...` override them.
 #' Returns the fitted model, or `NULL` if mirt fails. Warnings and messages
 #' are suppressed because refits are expected to visit awkward regions.
 #' @noRd
@@ -84,7 +182,7 @@
   args <- list(data = data, model = 1,
                itemtype = mirt::extract.mirt(mod, "itemtype"),
                pars = pars, verbose = FALSE, SE = SE)
-  args <- utils::modifyList(args, list(...))
+  args <- utils::modifyList(c(args, .fit_settings(mod)), list(...))
   tryCatch(
     suppressWarnings(suppressMessages(do.call(mirt::mirt, args))),
     error = function(e) NULL
@@ -95,13 +193,16 @@
 #'
 #' Uses the stored matrix when the model was fitted with `SE = TRUE` and no
 #' `SE.type` is requested; otherwise re-evaluates the model at its current
-#' parameter values with `TOL = NaN`.
+#' parameter values with `TOL = NaN` (empirical histograms are re-estimated
+#' from there).
 #' @noRd
 .get_info <- function(mod, SE.type = NULL) {
   src <- mod
   V <- if (is.null(SE.type)) mirt::extract.mirt(mod, "vcov") else NULL
   if (is.null(V) || length(V) <= 1L || anyNA(V)) {
-    args <- list(mod = mod, pars = mirt::mod2values(mod), SE = TRUE, TOL = NaN)
+    .check_refit(mod)
+    args <- list(mod = mod, pars = mirt::mod2values(mod), SE = TRUE)
+    if (!.is_histogram(mod)) args$TOL <- NaN
     if (!is.null(SE.type)) args$SE.type <- SE.type
     src <- do.call(.refit, args)
     V <- if (is.null(src)) NULL else mirt::extract.mirt(src, "vcov")
