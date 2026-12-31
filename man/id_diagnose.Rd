@@ -23,7 +23,7 @@ diagnostics.}
 
 \item{profile_params}{Passed to \code{params} of \code{\link[=id_profile]{id_profile()}}.}
 
-\item{n_grid}{Grid size for \code{\link[=id_profile]{id_profile()}}.}
+\item{n_grid}{Initial grid size for \code{\link[=id_profile]{id_profile()}}.}
 
 \item{n_starts}{Number of random starts for \code{\link[=id_multistart]{id_multistart()}}.}
 
@@ -45,7 +45,8 @@ parameter and per item:
 \itemize{
 \item \code{"ok"}: no diagnostic raised a concern;
 \item \code{"weak"}: the diagnostics indicate imprecision (high variance
-inflation, little information, or a profile interval open on one side);
+inflation, little information, or a profile interval open on one side),
+or the profile could not be completed because refits failed;
 \item \code{"boundary"}: the estimate sits at a bound (e.g. \code{g} = 0), so the item
 behaves like a simpler model;
 \item \code{"not identified"}: neither side of the profile crosses the cutoff,

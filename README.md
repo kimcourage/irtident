@@ -38,17 +38,17 @@ mirt information-matrix condition number: 3.84e+06
 
 Items:
   Item.1  3PL  boundary
-      g   at bound (0.000), flat profile likelihood
+      g   at bound (0.000)
   Item.2  3PL  weak
       a1  profile interval open on one side, large SE
       d   profile interval open on one side, confounded with Item.2:g (VIF 21.5)
       g   profile interval reaches the bound (g = 0.00), confounded with Item.2:d (VIF 23.6)
   Item.3  3PL  boundary
-      g   at bound (0.000), flat profile likelihood
+      g   at bound (0.000)
   Item.4  3PL  boundary
       g   at bound (0.000)
   Item.5  3PL  boundary
-      g   at bound (0.000), flat profile likelihood
+      g   at bound (0.000)
 
 Advice:
   Item.1:g: consider a simpler model (fix g = 0), or assess sensitivity to a prior on g
@@ -114,7 +114,7 @@ plot(ss)
 | Function | Output |
 |---|---|
 | `id_local()` | Conditional standard errors, variance inflation within and between items, and parameter combinations flagged by the eigenvalue diagnostic |
-| `id_profile()` | Profile likelihood intervals; each side is `closed`, `bound` or `open` |
+| `id_profile()` | Profile likelihood intervals; each side is `closed`, `bound`, `open` or `failed` |
 | `id_multistart()` | Clusters of estimates, their log-likelihoods and convergence status |
 | `id_samplesize()` | Current estimate, repeated-estimate mean and SD, mirt SE, fitting success, convergence and SE failure across sample sizes |
 | `id_diagnose()` | Local, profile and multi-start results combined by item, with suggested follow-up checks |

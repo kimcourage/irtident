@@ -14,6 +14,7 @@ id_profile(
   stop_dev = 2,
   tol_ll = 0.1,
   parallel = FALSE,
+  extend = TRUE,
   ...
 )
 }
@@ -25,7 +26,7 @@ parameters flagged by \code{\link[=id_local]{id_local()}}; \code{"all"} profiles
 parameter; otherwise a character vector of labels such as
 \code{"Item.2:g"}, or a data frame with columns \code{item} and \code{name}.}
 
-\item{n_grid}{Number of grid points per parameter.}
+\item{n_grid}{Number of points in the initial grid of each parameter.}
 
 \item{level}{Confidence level of the profile likelihood interval.}
 
@@ -44,6 +45,13 @@ having found a better optimum than the original fit (\code{improved}).}
 
 \item{parallel}{If \code{TRUE}, parameters are profiled in parallel with
 \code{future.apply} under the current \code{future::plan()}.}
+
+\item{extend}{If \code{TRUE} (default), a side of a default grid that ends
+without crossing the cutoff is continued until the deviance crosses it,
+up to 0.99 for \code{g}, down to 0.01 for \code{u}, and up to eight times the
+initial distance from the estimate for other parameters (on the log
+scale for the latent variance). Grids given in \code{grid} are used as they
+are.}
 
 \item{...}{Further arguments passed to \code{\link[mirt:mirt]{mirt::mirt()}} for every refit
 (e.g. \code{technical = list(NCYCLES = 1000)}), overriding the settings of
@@ -68,8 +76,13 @@ interval is classified as
 \item \code{"closed"}: the deviance crosses the \eqn{\chi^2_1} cutoff;
 \item \code{"bound"}: the grid reaches a natural bound of the parameter (\code{g = 0},
 \code{u = 1}, \code{a1 = 0}) without crossing the cutoff;
-\item \code{"open"}: the grid ends without crossing the cutoff.
+\item \code{"open"}: the profile ends without crossing the cutoff;
+\item \code{"failed"}: the refits beyond the last fitted value failed, so the side
+could not be classified. Its limit is \code{NA}.
 }
+
+A side that ends without crossing the cutoff is continued beyond the
+initial grid (see \code{extend}).
 
 For \code{g} and \code{u}, whose bounds lie on the edge of the parameter space, the
 deviance at the bound is compared with the cutoff of the 50:50 mixture of
@@ -78,8 +91,9 @@ level. If it exceeds this cutoff, the side is \code{"closed"} at the bound.
 
 The resulting \code{status} is \code{"identified"} (both sides closed), \code{"bounded"}
 (one side at a natural bound, the other closed: the data rule out large
-values but not the bound itself), \code{"partial"} (one side open) or \code{"flat"}
-(neither side closed).
+values but not the bound itself), \code{"partial"} (one side open), \code{"flat"}
+(neither side closed) or \code{"failed"} (at least one side could not be
+classified). \code{n_failed} counts the failed refits.
 
 Deviances are measured from the highest log-likelihood seen (the original
 fit or any profile point). If a profile reaches a log-likelihood clearly

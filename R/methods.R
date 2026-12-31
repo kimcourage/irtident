@@ -49,6 +49,15 @@ print.irtident_profile <- function(x, ...) {
                     stringsAsFactors = FALSE)
   print(tab, row.names = FALSE)
   if (isTRUE(x$priors)) cat("\nDeviances include the log prior density.\n")
+  bad <- s$param[s$n_failed > 0]
+  if (length(bad)) {
+    tried <- vapply(x$curves[bad], function(cv) {
+      sum(cv$point %in% c("fitted", "failed"))
+    }, 1L)
+    cat("\nFailed refits: ",
+        paste0(bad, " (", s$n_failed[s$n_failed > 0], " of ", tried, ")",
+               collapse = ", "), "\n", sep = "")
+  }
   if (any(s$improved)) {
     cat("\nNote: the profile of", paste(s$param[s$improved], collapse = ", "),
         "reached a", .objective_label(x), "more than", x$tol_ll,
@@ -100,6 +109,10 @@ print.irtident <- function(x, ...) {
   mi <- x$model_info
   types <- paste(unique(mi$itemtype), collapse = "/")
   cat("irtident identification diagnostics\n")
+  if (!mi$converged) {
+    cat("Note: the model did not converge. Refit it with more iterations",
+        "before interpreting the diagnostics.\n")
+  }
   cat("Model: ", types, ", ", length(mi$itemtype), " items, N = ", mi$N,
       ", logLik = ", format(round(mi$loglik, 2), nsmall = 2),
       ", converged: ", if (mi$converged) "yes" else "no", "\n", sep = "")

@@ -101,7 +101,7 @@ The lower asymptote is most evident at low ability relative to item difficulty. 
 
 ## 2. Profile likelihood: is the interval closed?
 
-`id_profile()` fixes a parameter at a grid of values, re-estimates everything else, and records the deviance. A parameter is practically identified when its profile likelihood interval is closed on both sides (Raue et al., 2009).
+`id_profile()` fixes a parameter at a grid of values, re-estimates everything else, and records the deviance. A side that ends without crossing the cutoff is continued beyond the initial grid. A parameter is practically identified when its profile likelihood interval is closed on both sides (Raue et al., 2009).
 
 ```{r profile}
 dx$profile
@@ -111,7 +111,7 @@ dx$profile
 plot(dx, params = c("Item.1:g", "Item.2:g", "Item.4:g", "Item.2:a1"))
 ```
 
-For `Item.2:g` the Wald interval excludes 0, but the profile interval reaches it: the quadratic approximation behind the Wald interval does not describe this profile well. For `Item.1:g`, the profile stays below the cutoff from 0 to 0.5.
+For `Item.2:g` the Wald interval excludes 0, but the profile interval reaches it: the quadratic approximation behind the Wald interval does not describe this profile well. For `Item.1:g`, the profile stays below the cutoff from 0 to about 0.65: the data rule out only larger values. For `Item.2:a1`, the deviance levels off below the cutoff as the slope increases, so the interval is open above.
 
 At a bound of the parameter space (`g = 0`, `u = 1`), the deviance is compared with the cutoff of the 50:50 mixture of $\chi^2_0$ and $\chi^2_1$ (Self & Liang, 1987):
 

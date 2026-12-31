@@ -1,7 +1,7 @@
 Package: irtident
 Type: Package
 Title: Practical Identification Diagnostics for Item Response Models Fitted with 'mirt'
-Version: 0.1.0
+Version: 0.1.1
 Authors@R:
     person("Yonggi", "Kim", email = "yonggi1124@gmail.com",
            role = c("aut", "cre"))

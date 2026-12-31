@@ -6,7 +6,8 @@
 #'
 #' * `"ok"`: no diagnostic raised a concern;
 #' * `"weak"`: the diagnostics indicate imprecision (high variance
-#'   inflation, little information, or a profile interval open on one side);
+#'   inflation, little information, or a profile interval open on one side),
+#'   or the profile could not be completed because refits failed;
 #' * `"boundary"`: the estimate sits at a bound (e.g. `g` = 0), so the item
 #'   behaves like a simpler model;
 #' * `"not identified"`: neither side of the profile crosses the cutoff,
@@ -19,7 +20,7 @@
 #' @param profile,multistart Whether to run the profile and multi-start
 #'   diagnostics.
 #' @param profile_params Passed to `params` of [id_profile()].
-#' @param n_grid Grid size for [id_profile()].
+#' @param n_grid Initial grid size for [id_profile()].
 #' @param n_starts Number of random starts for [id_multistart()].
 #' @param parallel Passed to the individual diagnostics.
 #' @param ... Arguments passed to [id_local()] (`vif_cut`, `se_cut`,
@@ -94,7 +95,7 @@ id_diagnose <- function(mod, profile = TRUE, multistart = TRUE,
 
   verdict <- out$local
   verdict[verdict == "unknown"] <- "weak"
-  verdict[out$profile %in% "partial" & verdict == "ok"] <- "weak"
+  verdict[out$profile %in% c("partial", "failed") & verdict == "ok"] <- "weak"
   verdict[out$profile %in% "flat" & verdict != "boundary"] <- "not identified"
   verdict[out$unstable %in% TRUE & verdict != "boundary"] <- "not identified"
   out$verdict <- verdict
@@ -116,7 +117,7 @@ id_diagnose <- function(mod, profile = TRUE, multistart = TRUE,
     if (!is.na(r$profile) && r$profile == "flat") {
       iss <- c(iss, "flat profile likelihood")
       if (r$verdict != "boundary") {
-        adv <- c(adv, "check a wider profile grid and convergence; assess sensitivity to parameter constraints or priors")
+        adv <- c(adv, "check convergence; assess sensitivity to parameter constraints or priors")
       }
     } else if (!is.na(r$profile) && r$profile == "bounded" && r$verdict != "boundary") {
       iss <- c(iss, paste0("profile interval reaches the bound (", r$name, " = ",
@@ -126,6 +127,10 @@ id_diagnose <- function(mod, profile = TRUE, multistart = TRUE,
     } else if (!is.na(r$profile) && r$profile == "partial") {
       iss <- c(iss, "profile interval open on one side")
       if (r$name == "a1") adv <- c(adv, "slope may be unbounded (near-Guttman item); consider a prior on a1")
+    }
+    if (!is.na(r$profile) && r$profile == "failed") {
+      iss <- c(iss, "profile not completed (refits failed)")
+      adv <- c(adv, "rerun id_profile() with another grid or other estimation settings")
     }
     if (grepl("confounded", r$local_flags)) {
       iss <- c(iss, paste0("confounded with ", partner[r$param], " (VIF ", round(r$vif, 1), ")"))
